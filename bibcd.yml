@@ -1,0 +1,28 @@
+version: 2
+context: common
+triggering:
+  - master
+  - prs
+
+modules:
+  fs2-kafka-topic-loader:
+    directory: /
+    pipelineShape: buildOnly
+
+defaultTaskExecution: './scripts/defaultExecution.sh ${phase}'
+
+defaultNodes:
+  prBuild: l-asdf
+  cdBuild: l-asdf
+
+extensions:
+  build:
+    secrets:
+      - path: secret/disco/common/sonatype/login
+        values:
+          sonatype_token_username: SONATYPE_USERNAME
+          sonatype_token_password: SONATYPE_PASSWORD
+      - path: secret/disco/common/sonatype/pgp
+        values:
+          private_key: PGP_SECRET
+          passphrase: PGP_PASSPHRASE
