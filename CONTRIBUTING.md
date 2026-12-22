@@ -14,13 +14,15 @@ When contributing to this repository, please first discuss the change you wish t
 
 The software is written in [Scala](https://scala-lang.org/) and is built with [SBT](http://www.scala-sbt.org/).
 
-The project is built and released for Scala versions 2.13 and 3. To compile and test both versions run `sbt +test; project it; +test` to run both unit and integration tests.
+The project is built and released for Scala 3. Run `sbt test; project it; test` to run both unit and integration tests.
 
 ## Performing a release (for project maintainers)
 
+Builds run on Sky's internal Jenkins.
+
 ### Snapshot release
 
-1. Merging a PR to master will trigger the `release` step of the [travis workflow](./.travis.yml) and create a snapshot release in the [Sonatype snapshot repository](https://s01.oss.sonatype.org/content/repositories/snapshots/uk/sky/).
+1. Merging a PR to main runs the `cdBuild` alias, which publishes a snapshot to the [Central Portal snapshot repository](https://central.sonatype.com/repository/maven-snapshots/uk/sky/).
 
 >**Note**
 > 
@@ -28,9 +30,9 @@ The project is built and released for Scala versions 2.13 and 3. To compile and 
 
 ### Stable release
 
-1. Create a GitHub release with the new version and tag following [semver.org](https://semver.org/).
+1. Create a GitHub release on the latest main commit, with the new version and tag following [semver.org](https://semver.org/).
 2. Update the release notes according to recent changes. You can click 'Auto-generate release notes' when creating the release.
-3. Publish the release. This will trigger the `release` stage of the [travis workflow](./.travis.yml) and push the image to the [Sonatype release repository](https://s01.oss.sonatype.org/content/repositories/releases/uk/sky/).
+3. Publish the release, then re-run the main build in Jenkins. Jenkins doesn't build tags, so the re-run is what picks up the tag and publishes to [Maven Central](https://central.sonatype.com/namespace/uk.sky).
 
 >**Warning**
 > 
