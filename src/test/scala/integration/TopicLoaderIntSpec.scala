@@ -187,13 +187,17 @@ class TopicLoaderIntSpec extends KafkaSpecBase[IO], KafkaTestContainer[IO] {
           .assertThrows[KafkaTimeoutException]
       }
 
-      "fail if none of the specified topics exist" in withRunningKafka { implicit kafkaConfig =>
-        val nonExistentTopics = NonEmptyList.of("non-existent-topic-1", "non-existent-topic-2")
+      "fail listing only the missing topics if any do not exist" in withRunningKafka { implicit kafkaConfig =>
+        val topics = NonEmptyList.of(testTopic1, "non-existent-topic-1", "non-existent-topic-2")
 
-        runLoader(nonExistentTopics, LoadAll).assertThrows[UnknownTopicOrPartitionException]
+        for {
+          _      <- createCustomTopics(NonEmptyList.one(testTopic1))
+          result <- runLoader(topics, LoadAll).assertThrowsWithMessage[UnknownTopicOrPartitionException](
+                      "Topics do not exist: non-existent-topic-1, non-existent-topic-2"
+                    )
+        } yield result
       }
     }
-
   }
 
   "loadAndRun" should {
@@ -285,6 +289,11 @@ class TopicLoaderIntSpec extends KafkaSpecBase[IO], KafkaTestContainer[IO] {
         _          <- publishStringMessages(testTopic1, forTopic1)
         assertion  <- assertPostLoadRecordsConsumed(loadState, topicState)
       } yield assertion
+    }
+
+    "fail if a topic does not exist" in withRunningKafka { implicit kafkaConfig =>
+      loadAndRunLoader(NonEmptyList.one("non-existent-topic-1"))(_ => IO.unit).compile.drain
+        .assertThrows[UnknownTopicOrPartitionException]
     }
 
   }

@@ -84,7 +84,8 @@ final class LoadExampleIntSpec extends KafkaSpecBase[IO], KafkaTestContainer[IO]
 
   private def testContext(test: TestContext => IO[Assertion])(using KafkaConfig): IO[Assertion] = {
     val testContext = TestContext()
+    val topics      = NonEmptyList.of(testContext.inputTopic, testContext.outputTopic)
 
-    test(testContext)
+    createCustomTopics(topics, partitions = 1) >> test(testContext)
   }
 }

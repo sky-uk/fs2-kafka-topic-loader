@@ -39,7 +39,7 @@ trait TopicLoader {
   import TopicLoader.*
 
   /** Stream that loads the specified topics from the beginning and completes when the offsets reach the point specified
-    * by the requested strategy.
+    * by the requested strategy. Fails with an `UnknownTopicOrPartitionException` if any of the topics do not exist.
     *
     * @param topics
     *   topics to load
@@ -60,7 +60,8 @@ trait TopicLoader {
     } yield record
 
   /** Stream that loads the specified topics from the beginning. When the latest current offsets are reached, the
-    * `onLoad` callback is evaluated, and the stream continues.
+    * `onLoad` callback is evaluated, and the stream continues. Fails with an `UnknownTopicOrPartitionException`,
+    * without evaluating `onLoad`, if any of the topics do not exist.
     *
     * @param topics
     *   topics to load
@@ -86,8 +87,7 @@ trait TopicLoader {
     for {
       given Logger[F] <- Stream.eval(LoggerFactory[F].create)
       preloadConsumer <- KafkaConsumer.stream(consumerSettings)
-      logOffsets      <-
-        Stream.eval(logOffsetsForTopics(topics, LoadAll, preloadConsumer)).rethrow
+      logOffsets      <- Stream.eval(logOffsetsForTopics(topics, LoadAll, preloadConsumer)).flatMap(Stream.fromOption(_))
       _               <- Stream.eval(info"log offsets: ${logOffsets.show}")
       record          <- load(logOffsets, preloadConsumer).onFinalizeCase(onLoad) ++ postLoad(logOffsets)
     } yield record
@@ -99,7 +99,7 @@ trait TopicLoader {
       consumer: KafkaConsumer[F, K, V]
   ): Stream[F, ConsumerRecord[K, V]] =
     for {
-      logOffsets <- Stream.eval(logOffsetsForTopics(topics, strategy, consumer)).rethrow
+      logOffsets <- Stream.eval(logOffsetsForTopics(topics, strategy, consumer)).flatMap(Stream.fromOption(_))
       _          <- Stream.eval(info"log offsets: ${logOffsets.show}")
       record     <- load(logOffsets, consumer)
     } yield record
@@ -150,7 +150,7 @@ trait TopicLoader {
       topics: NonEmptyList[String],
       strategy: LoadTopicStrategy,
       consumer: KafkaConsumer[F, K, V]
-  ): F[Either[UnknownTopicOrPartitionException, NonEmptyMap[TopicPartition, LogOffsets]]] =
+  ): F[Option[NonEmptyMap[TopicPartition, LogOffsets]]] =
     for {
       topicPartitions             <- partitionsForTopics(topics, consumer)
       beginningOffsetPerPartition <- consumer.beginningOffsets(topicPartitions)
@@ -161,9 +161,7 @@ trait TopicLoader {
       logOffsets                   = beginningOffsetPerPartition.map { (partition, offset) =>
                                        partition -> LogOffsets(offset, endOffsets(partition))
                                      }
-    } yield NonEmptyMap
-      .fromMap(SortedMap.from(logOffsets))
-      .toRight(new UnknownTopicOrPartitionException(s"Topics do not exist: ${topics.toList.mkString(", ")}"))
+    } yield NonEmptyMap.fromMap(SortedMap.from(logOffsets))
 
   private def earliestOffsets[F[_] : Monad : Logger, K, V](
       consumer: KafkaConsumer[F, K, V],
@@ -205,8 +203,12 @@ trait TopicLoader {
       consumer: KafkaConsumer[F, K, V]
   ): F[Set[TopicPartition]] =
     for {
-      partitionInfo <- topics.toList.flatTraverse(consumer.partitionsFor)
-    } yield partitionInfo.map(pi => TopicPartition(pi.topic, pi.partition)).toSet
+      partitionInfo <- topics.toList.traverse(topic => consumer.partitionsFor(topic).tupleLeft(topic))
+      missingTopics  = partitionInfo.collect { case (topic, Nil) => topic }
+      _             <- UnknownTopicOrPartitionException(s"Topics do not exist: ${missingTopics.mkString(", ")}")
+                         .raiseError[F, Unit]
+                         .whenA(missingTopics.nonEmpty)
+    } yield partitionInfo.flatMap((_, info) => info.map(pi => TopicPartition(pi.topic, pi.partition))).toSet
 
   private def emitRecordRemovingConsumedPartition[K, V](
       t: HighestOffsetsWithRecord[K, V],
