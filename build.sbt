@@ -20,6 +20,15 @@ ThisBuild / developers   := List(
 ThisBuild / semanticdbEnabled := true
 ThisBuild / semanticdbVersion := scalafixSemanticdb.revision
 
+sys.env.get("SBT_MAVEN_MIRROR_URL") match {
+  case Some(mirror) =>
+    Seq(
+      ThisBuild / resolvers += "build mirror" at mirror,
+      ThisBuild / scalafixResolvers := Nil
+    )
+  case _            => Seq.empty
+}
+
 lazy val root = (project in file("."))
   .settings(
     name               := "fs2-kafka-topic-loader",
