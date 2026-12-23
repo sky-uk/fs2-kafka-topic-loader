@@ -5,5 +5,5 @@ addCommandAlias("runFmt", "scalafmtAll; scalafmtSbt")
 addCommandAlias("checkLint", "checkFmt; checkFix")
 addCommandAlias("runLint", "runFmt; runFix")
 
-addCommandAlias("prBuild", "project root; checkLint; +test; project it; checkLint; test")
+addCommandAlias("prBuild", "checkLint; testFull")
 addCommandAlias("cdBuild", "prBuild; project root; ci-release")
