@@ -205,9 +205,9 @@ trait TopicLoader {
     for {
       partitionInfo <- topics.toList.traverse(topic => consumer.partitionsFor(topic).tupleLeft(topic))
       missingTopics  = partitionInfo.collect { case (topic, Nil) => topic }
-      _             <- UnknownTopicOrPartitionException(s"Topics do not exist: ${missingTopics.mkString(", ")}")
-                         .raiseError[F, Unit]
-                         .whenA(missingTopics.nonEmpty)
+      _             <- Async[F].raiseWhen(missingTopics.nonEmpty)(
+                         UnknownTopicOrPartitionException(s"Topics do not exist: ${missingTopics.mkString(", ")}")
+                       )
     } yield partitionInfo.flatMap((_, info) => info.map(pi => TopicPartition(pi.topic, pi.partition))).toSet
 
   private def emitRecordRemovingConsumedPartition[K, V](
