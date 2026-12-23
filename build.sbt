@@ -1,40 +1,39 @@
 import Dependencies.*
 
-lazy val scala3                 = "3.9.0"
-lazy val supportedScalaVersions = List(scala3)
-lazy val scmUrl                 = "https://github.com/sky-uk/fs2-kafka-topic-loader"
+lazy val scmUrl = "https://github.com/sky-uk/fs2-kafka-topic-loader"
 
-ThisBuild / organization := "uk.sky"
-ThisBuild / description  := "Read the contents of provided Kafka topics"
-ThisBuild / licenses     := List("BSD New" -> url("https://opensource.org/licenses/BSD-3-Clause"))
-ThisBuild / homepage     := Some(url(scmUrl))
-ThisBuild / developers   := List(
+organization := "uk.sky"
+description  := "Read the contents of provided Kafka topics"
+licenses     := List(License("BSD-3-Clause", uri("https://opensource.org/licenses/BSD-3-Clause")))
+homepage     := Some(uri(scmUrl))
+developers   := List(
   Developer(
     "Sky UK OSS",
     "Sky UK OSS",
     sys.env.getOrElse("SONATYPE_EMAIL", scmUrl),
-    url(scmUrl)
+    uri(scmUrl)
   )
 )
 
-ThisBuild / semanticdbEnabled := true
-ThisBuild / semanticdbVersion := scalafixSemanticdb.revision
+scalaVersion      := "3.9.0"
+semanticdbEnabled := true
+semanticdbVersion := scalafixSemanticdb.revision
+CommonSettings.default
 
 sys.env.get("SBT_MAVEN_MIRROR_URL") match {
   case Some(mirror) =>
     Seq(
-      ThisBuild / resolvers += "build mirror" at mirror,
-      ThisBuild / scalafixResolvers := Nil
+      resolvers += "build mirror" at mirror,
+      scalafixResolvers := Nil
     )
   case _            => Seq.empty
 }
 
-lazy val root = (project in file("."))
+lazy val root = rootProject.autoAggregate
   .settings(
-    name               := "fs2-kafka-topic-loader",
-    scalaVersion       := scala3,
-    crossScalaVersions := supportedScalaVersions,
-    CommonSettings.default,
+    name                     := "fs2-kafka-topic-loader",
+    Test / parallelExecution := false,
+    Test / fork              := true,
     libraryDependencies ++= Seq(
       Cats.core,
       Cats.effect,
@@ -51,14 +50,9 @@ lazy val root = (project in file("."))
 
 lazy val it = (project in file("it"))
   .settings(
-    name         := "integration-test",
-    scalaVersion := scala3,
-    publish      := false
+    name           := "integration-test",
+    publish / skip := true
   )
   .dependsOn(root % "test->test;compile->compile")
 
-Test / parallelExecution := false
-Test / fork              := true
-
-Global / onChangedBuildSource := ReloadOnSourceChanges
-Global / scalafmtOnCompile    := true
+Global / scalafmtOnCompile := true
