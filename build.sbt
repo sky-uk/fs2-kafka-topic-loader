@@ -23,8 +23,8 @@ CommonSettings.default
 sys.env.get("SBT_MAVEN_MIRROR_URL") match {
   case Some(mirror) =>
     Seq(
-      resolvers += "build mirror" at mirror,
-      scalafixResolvers := Nil
+      ThisBuild / resolvers += "build mirror" at mirror,
+      ThisBuild / scalafixResolvers := Nil
     )
   case _            => Seq.empty
 }
