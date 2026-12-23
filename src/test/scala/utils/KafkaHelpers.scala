@@ -13,7 +13,7 @@ import fs2.kafka.{AutoOffsetReset, ConsumerRecord, ConsumerSettings, KafkaConsum
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
 import org.apache.kafka.common.TopicPartition
 import org.scalatest.Assertion
-import org.scalatest.concurrent.{AbstractPatienceConfiguration, Eventually}
+import org.scalatest.concurrent.AbstractPatienceConfiguration
 import org.scalatest.exceptions.TestFailedException
 import org.typelevel.log4cats.LoggerFactory
 import org.typelevel.log4cats.slf4j.Slf4jFactory
