@@ -9,6 +9,7 @@ import fs2.kafka.{ConsumerRecord, ConsumerSettings, KafkaConsumer}
 import fs2.{Pipe, Stream}
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
 import org.apache.kafka.common.TopicPartition
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException
 import org.typelevel.log4cats.syntax.*
 import org.typelevel.log4cats.{Logger, LoggerFactory}
 
@@ -38,7 +39,7 @@ trait TopicLoader {
   import TopicLoader.*
 
   /** Stream that loads the specified topics from the beginning and completes when the offsets reach the point specified
-    * by the requested strategy.
+    * by the requested strategy. Fails with an `UnknownTopicOrPartitionException` if any of the topics do not exist.
     *
     * @param topics
     *   topics to load
@@ -59,7 +60,8 @@ trait TopicLoader {
     } yield record
 
   /** Stream that loads the specified topics from the beginning. When the latest current offsets are reached, the
-    * `onLoad` callback is evaluated, and the stream continues.
+    * `onLoad` callback is evaluated, and the stream continues. Fails with an `UnknownTopicOrPartitionException`,
+    * without evaluating `onLoad`, if any of the topics do not exist.
     *
     * @param topics
     *   topics to load
@@ -201,8 +203,12 @@ trait TopicLoader {
       consumer: KafkaConsumer[F, K, V]
   ): F[Set[TopicPartition]] =
     for {
-      partitionInfo <- topics.toList.flatTraverse(consumer.partitionsFor)
-    } yield partitionInfo.map(pi => TopicPartition(pi.topic, pi.partition)).toSet
+      partitionInfo <- topics.toList.traverse(topic => consumer.partitionsFor(topic).tupleLeft(topic))
+      missingTopics  = partitionInfo.collect { case (topic, Nil) => topic }
+      _             <- Async[F].raiseWhen(missingTopics.nonEmpty)(
+                         UnknownTopicOrPartitionException(s"Topics do not exist: ${missingTopics.mkString(", ")}")
+                       )
+    } yield partitionInfo.flatMap((_, info) => info.map(pi => TopicPartition(pi.topic, pi.partition))).toSet
 
   private def emitRecordRemovingConsumedPartition[K, V](
       t: HighestOffsetsWithRecord[K, V],

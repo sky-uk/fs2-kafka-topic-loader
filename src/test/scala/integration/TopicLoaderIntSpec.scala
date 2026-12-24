@@ -4,7 +4,7 @@ import base.KafkaSpecBase
 import cats.data.NonEmptyList
 import cats.effect.{IO, Ref}
 import fs2.kafka.{AutoOffsetReset, ConsumerSettings}
-import org.apache.kafka.common.errors.TimeoutException as KafkaTimeoutException
+import org.apache.kafka.common.errors.{TimeoutException as KafkaTimeoutException, UnknownTopicOrPartitionException}
 import org.scalatest.Assertion
 import uk.sky.fs2.kafka.topicloader.{LoadAll, LoadCommitted}
 import utils.KafkaTestContainer
@@ -200,6 +200,16 @@ class TopicLoaderIntSpec extends KafkaSpecBase[IO], KafkaTestContainer[IO] {
           .assertThrows[KafkaTimeoutException]
       }
 
+      "fail listing only the missing topics if any do not exist" in withRunningKafka { implicit kafkaConfig =>
+        val topics = NonEmptyList.of(testTopic1, "non-existent-topic-1", "non-existent-topic-2")
+
+        for {
+          _      <- createCustomTopics(NonEmptyList.one(testTopic1))
+          result <- runLoader(topics, LoadAll).assertThrowsWithMessage[UnknownTopicOrPartitionException](
+                      "Topics do not exist: non-existent-topic-1, non-existent-topic-2"
+                    )
+        } yield result
+      }
     }
   }
 
@@ -292,6 +302,11 @@ class TopicLoaderIntSpec extends KafkaSpecBase[IO], KafkaTestContainer[IO] {
         _          <- publishStringMessages(testTopic1, forTopic1)
         assertion  <- assertPostLoadRecordsConsumed(loadState, topicState)
       } yield assertion
+    }
+
+    "fail if a topic does not exist" in withRunningKafka { implicit kafkaConfig =>
+      loadAndRunLoader(NonEmptyList.one("non-existent-topic-1"))(_ => IO.unit).compile.drain
+        .assertThrows[UnknownTopicOrPartitionException]
     }
 
   }
