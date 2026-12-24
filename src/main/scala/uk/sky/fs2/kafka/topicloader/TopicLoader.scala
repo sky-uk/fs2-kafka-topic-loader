@@ -1,7 +1,7 @@
 package uk.sky.fs2.kafka.topicloader
 
 import cats.data.{NonEmptyList, NonEmptyMap}
-import cats.effect.{Async, Resource}
+import cats.effect.{Async, Deferred, Resource}
 import cats.syntax.all.*
 import cats.{Monad, Show}
 import fs2.kafka.instances.*
@@ -73,16 +73,22 @@ trait TopicLoader {
       consumerSettings: ConsumerSettings[F, K, V]
   )(onLoad: Resource.ExitCase => F[Unit]): Stream[F, ConsumerRecord[K, V]] = {
     def preLoad(
-        logOffsets: NonEmptyMap[TopicPartition, LogOffsets]
+        offsets: Deferred[F, Option[NonEmptyMap[TopicPartition, LogOffsets]]]
     )(using Logger[F]): Stream[F, ConsumerRecord[K, V]] = for {
       preloadConsumer <- KafkaConsumer.stream(consumerSettings)
+      logOffsets      <- Stream
+                           .eval(logOffsetsForTopics(topics, LoadAll, preloadConsumer))
+                           .evalTap(offsets.complete)
+                           .flatMap(Stream.fromOption(_))
+      _               <- Stream.eval(info"log offsets: ${logOffsets.show}")
       record          <- load(logOffsets, preloadConsumer).onFinalizeCase(onLoad)
     } yield record
 
     def postLoad(
-        logOffsets: NonEmptyMap[TopicPartition, LogOffsets]
+        offsets: Deferred[F, Option[NonEmptyMap[TopicPartition, LogOffsets]]]
     )(using Logger[F]): Stream[F, ConsumerRecord[K, V]] =
       for {
+        logOffsets       <- Stream.eval(offsets.get).flatMap(Stream.fromOption(_))
         // The only consistent workaround for re-assigning offsets after the initial load is to re-create the consumer
         postLoadConsumer <- KafkaConsumer.stream(consumerSettings)
         _                <- Stream.eval(assignOffsets(logOffsets, postLoadConsumer)(_.highest))
@@ -91,14 +97,8 @@ trait TopicLoader {
 
     for {
       given Logger[F] <- Stream.eval(LoggerFactory[F].create)
-      maybeLogOffsets <- Stream
-                           .eval(
-                             // Destroy the consumer after calculating the offsets
-                             KafkaConsumer.resource(consumerSettings).use(logOffsetsForTopics(topics, LoadAll, _))
-                           )
-      logOffsets      <- Stream.fromOption(maybeLogOffsets)
-      _               <- Stream.eval(info"log offsets: ${logOffsets.show}")
-      record          <- preLoad(logOffsets) ++ postLoad(logOffsets)
+      offsets         <- Stream.eval(Deferred[F, Option[NonEmptyMap[TopicPartition, LogOffsets]]])
+      record          <- preLoad(offsets) ++ postLoad(offsets)
     } yield record
   }
 
@@ -108,10 +108,9 @@ trait TopicLoader {
       consumer: KafkaConsumer[F, K, V]
   ): Stream[F, ConsumerRecord[K, V]] =
     for {
-      maybeLogOffsets <- Stream.eval(logOffsetsForTopics(topics, strategy, consumer))
-      logOffsets      <- Stream.fromOption(maybeLogOffsets)
-      _               <- Stream.eval(info"log offsets: ${logOffsets.show}")
-      record          <- load(logOffsets, consumer)
+      logOffsets <- Stream.eval(logOffsetsForTopics(topics, strategy, consumer)).flatMap(Stream.fromOption(_))
+      _          <- Stream.eval(info"log offsets: ${logOffsets.show}")
+      record     <- load(logOffsets, consumer)
     } yield record
 
   private def load[F[_] : Async : Logger, K, V](
