@@ -13,6 +13,19 @@ import scala.concurrent.duration.*
 
 class TopicLoaderIntSpec extends KafkaSpecBase[IO], KafkaTestContainer[IO] {
 
+  "consumeEventually" should {
+    "read records from populated partitions alongside empty partitions" in withRunningKafka { implicit kafkaConfig =>
+      val topics    = NonEmptyList.of(testTopic1, testTopic2)
+      val published = records(1 to 15)
+
+      for {
+        partitions <- createCustomTopics(topics, partitions = 1)
+        _          <- publishStringMessages(testTopic1, published)
+        assertion  <- consumeEventually(partitions)(_ should contain theSameElementsAs published)
+      } yield assertion
+    }
+  }
+
   "load" when {
 
     "using LoadAll strategy" should {
